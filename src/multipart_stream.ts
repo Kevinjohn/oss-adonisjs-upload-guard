@@ -380,74 +380,69 @@ interface FileSink {
   cleanup(): Promise<void>
 }
 
-class MemoryFileSink implements FileSink {
-  readonly #chunks: Buffer[] = []
-  #size = 0
+function createMemoryFileSink(): FileSink {
+  const chunks: Buffer[] = []
+  let size = 0
 
-  async write(chunk: Uint8Array): Promise<void> {
-    if (chunk.byteLength === 0) return
-    const copy = Buffer.from(chunk)
-    this.#chunks.push(copy)
-    this.#size += copy.byteLength
-  }
-
-  async finalize(): Promise<{ content: Buffer }> {
-    return { content: Buffer.concat(this.#chunks, this.#size) }
-  }
-
-  async cleanup(): Promise<void> {
-    this.#chunks.length = 0
+  return {
+    async write(chunk: Uint8Array): Promise<void> {
+      if (chunk.byteLength === 0) return
+      const copy = Buffer.from(chunk)
+      chunks.push(copy)
+      size += copy.byteLength
+    },
+    async finalize(): Promise<{ content: Buffer }> {
+      return { content: Buffer.concat(chunks, size) }
+    },
+    async cleanup(): Promise<void> {
+      chunks.length = 0
+    },
   }
 }
 
-class TempFileSink implements FileSink {
-  readonly #tempDir: string
-  #tmpPath: string | null = null
-  #handle: FileHandle | null = null
+function createTempFileSink(tempDir: string): FileSink {
+  let tmpPath: string | null = null
+  let handle: FileHandle | null = null
 
-  constructor(tempDir: string) {
-    this.#tempDir = tempDir
+  const ensureOpen = async (): Promise<FileHandle> => {
+    if (handle) return handle
+    await mkdir(tempDir, { recursive: true, mode: 0o700 })
+    await chmod(tempDir, 0o700)
+    const nextPath = join(tempDir, `upload-${randomUUID()}.tmp`)
+    handle = await open(nextPath, 'wx', 0o600)
+    tmpPath = nextPath
+    return handle
   }
 
-  async #ensureOpen(): Promise<FileHandle> {
-    if (this.#handle) return this.#handle
-    await mkdir(this.#tempDir, { recursive: true, mode: 0o700 })
-    await chmod(this.#tempDir, 0o700)
-    const tmpPath = join(this.#tempDir, `upload-${randomUUID()}.tmp`)
-    this.#handle = await open(tmpPath, 'wx', 0o600)
-    this.#tmpPath = tmpPath
-    return this.#handle
-  }
-
-  async write(chunk: Uint8Array): Promise<void> {
-    if (chunk.byteLength === 0) return
-    const handle = await this.#ensureOpen()
-    await handle.write(chunk)
-  }
-
-  async finalize(): Promise<{ tmpPath: string }> {
-    const handle = await this.#ensureOpen()
-    await handle.close()
-    this.#handle = null
-    return { tmpPath: this.#tmpPath! }
-  }
-
-  async cleanup(): Promise<void> {
-    const handle = this.#handle
-    this.#handle = null
-    const tmpPath = this.#tmpPath
-    this.#tmpPath = null
-    // Always close the open handle BEFORE unlinking so Windows/NFS never fails with EBUSY.
-    if (handle) {
-      await handle.close().catch(() => {})
-    }
-    if (tmpPath) {
-      await unlink(tmpPath).catch((error: NodeJS.ErrnoException) => {
-        if (error.code !== 'ENOENT') {
-          debug('temp file cleanup failed for %s: %s', tmpPath, error.message)
-        }
-      })
-    }
+  return {
+    async write(chunk: Uint8Array): Promise<void> {
+      if (chunk.byteLength === 0) return
+      const activeHandle = await ensureOpen()
+      await activeHandle.write(chunk)
+    },
+    async finalize(): Promise<{ tmpPath: string }> {
+      const activeHandle = await ensureOpen()
+      await activeHandle.close()
+      handle = null
+      return { tmpPath: tmpPath! }
+    },
+    async cleanup(): Promise<void> {
+      const activeHandle = handle
+      handle = null
+      const activePath = tmpPath
+      tmpPath = null
+      // Always close the open handle BEFORE unlinking so Windows/NFS never fails with EBUSY.
+      if (activeHandle) {
+        await activeHandle.close().catch(() => {})
+      }
+      if (activePath) {
+        await unlink(activePath).catch((error: NodeJS.ErrnoException) => {
+          if (error.code !== 'ENOENT') {
+            debug('temp file cleanup failed for %s: %s', activePath, error.message)
+          }
+        })
+      }
+    },
   }
 }
 
@@ -828,7 +823,7 @@ export async function parseMultipartToMemory(
   request: MultipartRequestLike,
   rules: UploadRules
 ): Promise<MemoryUploadResult> {
-  const result = await streamMultipart(request, rules, new MemoryFileSink())
+  const result = await streamMultipart(request, rules, createMemoryFileSink())
   return {
     field: result.field,
     filename: result.filename,
@@ -847,7 +842,7 @@ export async function parseMultipartToTempFile(
   rules: UploadRules,
   tempDir: string
 ): Promise<TempFileUploadResult> {
-  const result = await streamMultipart(request, rules, new TempFileSink(tempDir))
+  const result = await streamMultipart(request, rules, createTempFileSink(tempDir))
   return {
     field: result.field,
     filename: result.filename,
