@@ -1,0 +1,14 @@
+# PAUSED: every open-pull-requests-limit is 0 while the repositories are baselined.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      patch:
+        update-types: ['patch']
+    ignore:
+      - dependency-name: '*'
+        update-types: ['version-update:semver-major', 'version-update:semver-minor']
+    open-pull-requests-limit: 0

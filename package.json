@@ -1,0 +1,170 @@
+{
+  "name": "@kevinjohn/adonisjs-upload-guard",
+  "description": "Post-auth bounded multipart upload intake, magic-byte sniffing, guaranteed temp cleanup and optional single-use private staging for AdonisJS 7",
+  "version": "0.1.0",
+  "engines": {
+    "node": ">=24.11.1"
+  },
+  "devEngines": {
+    "runtime": {
+      "name": "node",
+      "version": "^24.11.1",
+      "onFail": "download"
+    }
+  },
+  "type": "module",
+  "files": [
+    "build",
+    "!build/bin",
+    "!build/tests",
+    "CHANGELOG.md"
+  ],
+  "main": "./build/index.js",
+  "exports": {
+    ".": "./build/index.js",
+    "./types": {
+      "types": "./build/src/types.d.ts",
+      "default": "./build/src/types.js"
+    },
+    "./staging": "./build/src/staging/main.js",
+    "./lucid": "./build/src/staging/lucid_staging_store.js"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint --max-warnings 0 .",
+    "format": "prettier --write .",
+    "format:check": "git ls-files -z | xargs -0 prettier --check --ignore-unknown --no-error-on-unmatched-pattern",
+    "quick:test": "node --import=@poppinss/ts-exec --enable-source-maps bin/test.ts",
+    "pretest": "pnpm lint",
+    "pg:start": "bash bin/pg.sh start",
+    "pg:stop": "bash bin/pg.sh stop",
+    "test:pg": "bash bin/pg.sh test",
+    "test": "c8 pnpm quick:test",
+    "test:built-exports": "TEST_BUILT_EXPORTS=1 pnpm quick:test --files=package_exports.spec.ts --files=package_files.spec.ts",
+    "test:consumer": "node --import=@poppinss/ts-exec --enable-source-maps bin/test_consumer.ts",
+    "check": "pnpm format:check && pnpm typecheck && pnpm test",
+    "check:changed": "node --import=@poppinss/ts-exec --enable-source-maps bin/check_changed.ts",
+    "precompile": "pnpm lint",
+    "compile": "tsdown && tsc -p tsconfig.build.json --emitDeclarationOnly --declaration",
+    "build": "pnpm compile",
+    "release": "bash bin/release_check.sh",
+    "docs:check": "node --import=@poppinss/ts-exec --enable-source-maps bin/docs_check.ts",
+    "docs:api": "typedoc",
+    "docs:dev": "pnpm docs:api && vitepress dev docs",
+    "docs:build": "pnpm docs:api && vitepress build docs"
+  },
+  "c8": {
+    "reporter": [
+      "text",
+      "html",
+      "lcov"
+    ],
+    "exclude": [
+      "tests/**",
+      "bin/**",
+      "src/types.ts"
+    ],
+    "all": true,
+    "include": [
+      "index.ts",
+      "configure.ts",
+      "src/**/*.ts"
+    ],
+    "check-coverage": true,
+    "statements": 95,
+    "lines": 95,
+    "branches": 90,
+    "functions": 95
+  },
+  "keywords": [
+    "adonisjs",
+    "adonisjs-7",
+    "upload",
+    "multipart",
+    "security",
+    "staging"
+  ],
+  "author": "Kevinjohn Gallagher",
+  "license": "MIT",
+  "homepage": "https://kevinjohn.github.io/oss-adonisjs-upload-guard/",
+  "bugs": {
+    "url": "https://github.com/Kevinjohn/oss-adonisjs-upload-guard/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Kevinjohn/oss-adonisjs-upload-guard.git"
+  },
+  "devDependencies": {
+    "@adonisjs/assembler": "^8.6.0",
+    "@adonisjs/bodyparser": "^11.0.0",
+    "@adonisjs/core": "^7.0.1",
+    "@adonisjs/eslint-config": "^3.1.0",
+    "@adonisjs/lucid": "^22.4.2",
+    "@adonisjs/prettier-config": "^1.5.0",
+    "@adonisjs/tsconfig": "^2.0.0",
+    "@japa/assert": "^4.2.0",
+    "@japa/expect-type": "^2.0.4",
+    "@japa/file-system": "^3.0.0",
+    "@japa/runner": "^5.4.0",
+    "@poppinss/ts-exec": "^1.5.2",
+    "@types/luxon": "^3.0.0",
+    "@types/node": "^24.0.0",
+    "better-sqlite3": "^13.0.0",
+    "c8": "^12.0.0",
+    "eslint": "^10.17.0",
+    "luxon": "^3.0.0",
+    "pg": "^8.0.0",
+    "prettier": "^3.10.3",
+    "reflect-metadata": "^0.2.2",
+    "tsdown": "^0.23.10",
+    "typedoc": "^0.28.20",
+    "typedoc-plugin-markdown": "^4.14.1",
+    "typescript": "^5.9.3",
+    "vitepress": "^1.6.4"
+  },
+  "peerDependencies": {
+    "@adonisjs/assembler": "^8.0.0",
+    "@adonisjs/core": "^7.0.0",
+    "@adonisjs/lucid": "^22.0.0",
+    "typescript": "^5.9.3 || ^6.0.3"
+  },
+  "peerDependenciesMeta": {
+    "@adonisjs/assembler": {
+      "optional": true
+    },
+    "@adonisjs/lucid": {
+      "optional": true
+    },
+    "typescript": {
+      "optional": true
+    }
+  },
+  "tsdown": {
+    "entry": [
+      "./index.ts",
+      "./configure.ts",
+      "./src/types.ts",
+      "./src/staging/main.ts",
+      "./src/staging/lucid_staging_store.ts",
+      "./stubs/main.ts"
+    ],
+    "outDir": "./build",
+    "clean": true,
+    "format": "esm",
+    "minify": "dce-only",
+    "fixedExtension": false,
+    "dts": false,
+    "treeshake": false,
+    "sourcemap": false,
+    "target": "esnext",
+    "copy": [
+      {
+        "from": "stubs/**/*.stub",
+        "to": "build/stubs",
+        "flatten": false
+      }
+    ]
+  },
+  "prettier": "@adonisjs/prettier-config",
+  "packageManager": "pnpm@11.29.1"
+}

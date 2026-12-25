@@ -1,0 +1,35 @@
+{{{ exports({ to: app.migrationsPath(migration.filename) }) }}}
+import { BaseSchema } from '@adonisjs/lucid/schema'
+
+/**
+ * Staged upload metadata for @kevinjohn/adonisjs-upload-guard.
+ * Records are bound to `(scope_id, actor_id, purpose)` and claimed atomically once.
+ */
+export default class extends BaseSchema {
+  protected tableName = 'staged_uploads'
+
+  async up() {
+    this.schema.createTable(this.tableName, (table) => {
+      table.string('id', 36).primary()
+      for (const column of ['scope_id', 'actor_id', 'purpose', 'storage_key']) {
+        const col =
+          this.db.dialect.name === 'postgres'
+            ? table.specificType(column, 'text COLLATE pg_catalog."C"')
+            : table.string(column, 255)
+        col.notNullable()
+      }
+      table.string('filename', 255).notNullable()
+      table.string('detected_format', 64).notNullable()
+      table.bigInteger('size_bytes').notNullable()
+      table.string('sha256', 64).notNullable()
+      table.string('expires_at', 32).notNullable().index()
+      table.string('created_at', 32).notNullable()
+      table.unique(['storage_key'])
+      table.index(['scope_id', 'actor_id', 'purpose'])
+    })
+  }
+
+  async down() {
+    this.schema.dropTable(this.tableName)
+  }
+}

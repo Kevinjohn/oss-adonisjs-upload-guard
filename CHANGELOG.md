@@ -1,0 +1,8 @@
+# Changelog
+
+## 0.1.0 - 2026-12-25
+
+- Initial release of `@kevinjohn/adonisjs-upload-guard`.
+- Incremental streaming `multipart/form-data` intake (`UploadGuard.readSingle`, `UploadGuard.withTempFile`) with strict quote-aware MIME parameter parsing, anti-smuggling header validation, Slowloris `readTimeoutMs`/`idleTimeoutMs`/`AbortSignal` enforcement, process-wide concurrency limiting (`429` with `Retry-After`) and guaranteed private `0o700`/`0o600` temp-file cleanup.
+- Tightened content sniffing (`sniffContent` and full-stream `StreamingContentVerifier`) checking PNG (`IHDR`), JPEG markers, WebP chunk tags, PDF version headers, full-stream fatal UTF-8 + NUL checks beyond 64 KiB, complete `JSON.parse()` for `json-utf8`, and isolated custom verifiers.
+- Optional two-step digest- and purpose-bound private staging (`FsStagingDisk` with `O_NOFOLLOW` and `staged_<hex>` namespace isolation, `MemoryStagingStore`, and `@kevinjohn/adonisjs-upload-guard/lucid` `LucidStagingStore` with atomic `DELETE ... RETURNING *`, batched `pruneExpired()`, `trx.after('commit' | 'rollback')` disk coordination, and `node ace configure` migration stub).
