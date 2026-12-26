@@ -159,7 +159,7 @@ unconfigured staging) throw `InvalidArgumentsException` or `RuntimeException` fr
 
 ## Where to go next
 
-- [Documentation site](https://kevinjohn.github.io/oss-adonisjs-upload-guard/) and [documentation on GitHub](docs/README.md) cover intake rules, Slowloris timeouts, staging and the generated API reference.
+- [Searchable documentation](https://kevinjohn.github.io/oss-adonisjs-upload-guard/) and [documentation on GitHub](docs/README.md) cover intake rules, Slowloris timeouts, staging and the generated API reference.
 - **User stories**: [user-stories/README.md](user-stories/README.md) — source-reviewed security and staging contracts.
 - **Design decisions**: [DECISIONS.md](DECISIONS.md) — streaming architecture, transaction hooks and `VOC-3` departure record.
 - **Project files**: [CHANGELOG.md](CHANGELOG.md), [CONTRIBUTING.md](.github/CONTRIBUTING.md), [SECURITY.md](.github/SECURITY.md).
