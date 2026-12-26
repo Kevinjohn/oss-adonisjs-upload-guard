@@ -3,13 +3,15 @@ import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { readSuiteCandidate, writeSuiteEvidence } from './helpers/suite_candidate.ts'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
-const usage = 'Usage: pnpm test:consumer [--profile=floor|latest|all] [--package=<archive.tgz>]'
+const usage =
+  'Usage: pnpm test:consumer [--profile=floor|latest|all] [--database=sqlite|pg] [--package=<archive.tgz>]'
 
 const options = new Map<string, string>()
 for (const arg of process.argv.slice(2)) {
-  const match = /^--(profile|package)=(.+)$/.exec(arg)
+  const match = /^--(profile|database|package)=(.+)$/.exec(arg)
   if (!match || options.has(match[1])) {
     console.error(`Unexpected argument: ${arg}\n${usage}`)
     process.exit(1)
@@ -24,12 +26,19 @@ if (!['floor', 'latest', 'all'].includes(profile)) {
 }
 const profiles = profile === 'all' ? ['floor', 'latest'] : [profile]
 
+const database = options.get('database') ?? 'sqlite'
+if (!['sqlite', 'pg'].includes(database)) {
+  console.error(`Unknown database: ${database}\n${usage}`)
+  process.exit(1)
+}
+
 const consumerEnv: NodeJS.ProcessEnv = {
   ...process.env,
   COREPACK_ENABLE_DOWNLOAD_PROMPT: '0',
   NODE_ENV: 'test',
   FORCE_COLOR: '0',
   NO_COLOR: '1',
+  DB_CLIENT: database === 'pg' ? 'pg' : 'better-sqlite3',
 }
 for (const key of ['ENV_PATH', 'NODE_OPTIONS', 'NODE_PATH']) delete consumerEnv[key]
 
@@ -124,15 +133,93 @@ try {
 assert.equal(subpathBlocked, true)
 `
 
+// Stages and claims an upload through the packed Lucid store on a real database.
 const lucidProbe = `import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
+import { Emitter } from '@adonisjs/core/events'
+import { Logger } from '@adonisjs/core/logger'
+import { Database } from '@adonisjs/lucid/database'
 import { LucidStagingStore } from '@kevinjohn/adonisjs-upload-guard/lucid'
-assert.equal(typeof LucidStagingStore, 'function')
+
+const schema = 'upload_guard_consumer_' + randomUUID().replaceAll('-', '')
+const usePg = process.env.DB_CLIENT === 'pg'
+const db = new Database(
+  {
+    connection: 'primary',
+    connections: {
+      primary: usePg
+        ? {
+            client: 'pg',
+            connection: {
+              host: process.env.DB_HOST,
+              port: Number(process.env.DB_PORT),
+              user: process.env.DB_USER,
+              password: process.env.DB_PASSWORD,
+              database: process.env.DB_DATABASE,
+            },
+            searchPath: [schema],
+          }
+        : {
+            client: 'better-sqlite3',
+            connection: { filename: ':memory:' },
+            useNullAsDefault: true,
+          },
+    },
+  },
+  new Logger({ enabled: false, name: 'consumer', level: 'info' }),
+  new Emitter({} as never)
+)
+
+try {
+  assert.equal(db.connection().dialect.name, usePg ? 'postgres' : 'better-sqlite3')
+  if (usePg) await db.rawQuery('CREATE SCHEMA "' + schema + '"')
+  await db.connection().schema.createTable('staged_uploads', (table) => {
+    table.string('id', 36).primary()
+    for (const name of ['scope_id', 'actor_id', 'purpose', 'storage_key', 'filename']) {
+      table.string(name).notNullable()
+    }
+    table.string('detected_format', 64).notNullable()
+    table.bigInteger('size_bytes').notNullable()
+    table.string('sha256', 64).notNullable()
+    table.string('expires_at', 32).notNullable()
+    table.string('created_at', 32).notNullable()
+  })
+  const store = new LucidStagingStore(db)
+  const record = {
+    id: randomUUID(),
+    scopeId: 'org-1',
+    actorId: 'user-1',
+    purpose: 'import',
+    storageKey: 'staged_example',
+    filename: 'a.csv',
+    detectedFormat: 'csv-utf8',
+    sizeBytes: 4,
+    sha256: 'a'.repeat(64),
+    expiresAt: '2026-01-01T01:00:00.000Z',
+    createdAt: '2026-01-01T00:00:00.000Z',
+  }
+  const claim = { ...record, now: '2026-01-01T00:30:00.000Z' }
+  await store.insert(record)
+  assert.equal(await store.consumeOnce({ ...claim, scopeId: 'org-2' }), null)
+  assert.deepEqual(await store.consumeOnce(claim), record)
+  assert.equal(await store.consumeOnce(claim), null)
+} finally {
+  if (usePg) await db.rawQuery('DROP SCHEMA IF EXISTS "' + schema + '" CASCADE')
+  await db.manager.closeAll()
+}
 `
+
+const candidate = await readSuiteCandidate()
+if (candidate && (options.has('package') || profiles.length !== 1)) {
+  throw new Error('A readiness candidate needs one profile and no --package')
+}
 
 const work = await mkdtemp(join(tmpdir(), 'upload-guard-consumer-'))
 try {
   let tarballPath: string
-  if (options.has('package')) {
+  if (candidate) {
+    tarballPath = candidate.path
+  } else if (options.has('package')) {
     tarballPath = resolve(root, options.get('package')!)
   } else {
     run('pnpm', ['build'], root)
@@ -191,6 +278,8 @@ try {
             '@adonisjs/core': coreVersion,
             '@adonisjs/lucid': lucidVersion,
             '@kevinjohn/adonisjs-upload-guard': `file:${tarballPath}`,
+            'better-sqlite3': '^13.0.0',
+            'pg': '^8.0.0',
           },
           devDependencies: {
             '@types/luxon': '^3.0.0',
@@ -203,11 +292,16 @@ try {
         2
       )
     )
+    await writeFile(join(lucidDir, 'pnpm-workspace.yaml'), 'allowBuilds:\n  better-sqlite3: true\n')
     await writeFile(join(lucidDir, 'tsconfig.json'), JSON.stringify(tsconfig, null, 2))
     await writeFile(join(lucidDir, 'check.ts'), lucidProbe)
     run('pnpm', ['install', '--no-frozen-lockfile', '--strict-peer-dependencies'], lucidDir)
     run('pnpm', ['exec', 'tsc', '--noEmit'], lucidDir)
     run('node', ['--experimental-strip-types', 'check.ts'], lucidDir)
+    if (candidate) {
+      const installed = join(lucidDir, 'node_modules/@kevinjohn/adonisjs-upload-guard')
+      await writeSuiteEvidence(candidate, installed, currentProfile, database)
+    }
   }
 } finally {
   await rm(work, { recursive: true, force: true })
