@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.1 - 2026-12-26
+
+First published release. Version 0.1.0 was prepared but never published. Its
+[changelog entry](https://github.com/Kevinjohn/oss-adonisjs-upload-guard/blob/v0.1.1/CHANGELOG.md) lists what the
+package contains.
+
+### Tests
+
+- The packed consumer check stages and claims an upload through `LucidStagingStore` on SQLite and PostgreSQL, with the oldest and latest supported peers.
+
 ## 0.1.0 - 2026-12-25
 
 - Initial release of `@kevinjohn/adonisjs-upload-guard`.
