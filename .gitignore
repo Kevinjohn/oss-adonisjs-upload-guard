@@ -18,5 +18,4 @@ package-lock.json
 /AGENTS.md
 /CLAUDE.md
 docs/reference/api
-docs/.vitepress/cache
-docs/.vitepress/dist
+docs/.astro
