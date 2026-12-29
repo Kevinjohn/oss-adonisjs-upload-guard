@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.3 - 2026-12-29
+
+- Remove an unused development dependency. The package API is unchanged.
+
 ## 0.1.2 - 2026-12-27
 
 - Move the guides and generated API reference to Astro Starlight. The documentation build checks
