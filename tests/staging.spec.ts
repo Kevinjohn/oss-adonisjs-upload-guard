@@ -193,6 +193,84 @@ test.group('Staging: Memory, FsStagingDisk, Lucid SQLite/PG & configure', () => 
     assert.isTrue(await disk.delete(validKey))
   })
 
+  test('scheduled cleanup preserves a preview while confirmation reads the file', async ({
+    assert,
+    fs,
+  }) => {
+    const { db, cleanup } = await createTestDatabase()
+    try {
+      const root = join(fs.basePath, 'preview')
+      const tempDir = join(fs.basePath, 'tmp')
+      let time = Date.now()
+      const now = () => new Date(time)
+      const sweeper = new UploadGuard({
+        tempDir,
+        now,
+        staging: { store: new LucidStagingStore(db), disk: new FsStagingDisk(root) },
+      })
+      class PreviewDisk extends FsStagingDisk {
+        override async get(key: string) {
+          // A separate maintenance worker runs between the single-use claim and the read.
+          await sweeper.pruneExpired()
+          return super.get(key)
+        }
+      }
+      const guard = new UploadGuard({
+        tempDir,
+        now,
+        staging: { store: new LucidStagingStore(db), disk: new PreviewDisk(root) },
+      })
+      const owner = { scopeId: 'company', actorId: 'staff' }
+      const csv = 'name\nAda\n'
+      const preview = await guard.stage(
+        makeMultipartRequest([{ name: 'file', filename: 'clients.csv', body: csv }]),
+        csvRules,
+        owner
+      )
+      time += 120_000
+      const input = { ...owner, uploadId: preview.uploadId, expectedSha256: preview.sha256 }
+      const result = await guard.consume(input)
+      assert.equal(result.content.toString(), csv)
+      await assert.rejects(() => guard.consume(input), E_STAGED_UPLOAD_UNAVAILABLE)
+      assert.deepEqual(await new FsStagingDisk(root).listEntries(), [])
+    } finally {
+      await cleanup()
+    }
+  })
+
+  test('a pending insert survives cleanup and an abandoned file is eventually swept', async ({
+    assert,
+    fs,
+  }) => {
+    const disk = new FsStagingDisk(join(fs.basePath, 'pending'))
+    const store = new MemoryStagingStore()
+    let time = Date.now()
+    const config = {
+      tempDir: join(fs.basePath, 'tmp'),
+      now: () => new Date(time),
+      staging: { store, disk },
+    }
+    const guard = new UploadGuard(config)
+    const sweeper = new UploadGuard(config)
+    const insert = store.insert.bind(store)
+    store.insert = async (record) => {
+      time += 65_000
+      assert.equal((await sweeper.pruneExpired()).orphansRemoved, 0)
+      await insert(record)
+    }
+    const owner = { scopeId: 'company', actorId: 'staff', purpose: 'import' }
+    const preview = await guard.stage(
+      makeMultipartRequest([{ name: 'file', filename: 'clients.csv', body: 'name\nAda\n' }]),
+      csvRules,
+      { ...owner, ttlSeconds: 120 }
+    )
+    // Simulate a worker stopping after the claim and before file deletion.
+    await store.consumeOnce({ ...owner, id: preview.uploadId, now: config.now().toISOString() })
+    time += 120_000
+    assert.deepEqual(await sweeper.pruneExpired(), { expiredRemoved: 0, orphansRemoved: 1 })
+    assert.deepEqual(await disk.listEntries(), [])
+  })
+
   test('LucidStagingStore preserves row & disk blob on trx rollback and removes both on commit', async ({
     assert,
     fs,
