@@ -5,7 +5,7 @@ As an application developer, I want to check the actual bytes so that I can reje
 **Status:** Current
 **Access:** Host code with the bytes and an ordered format list
 **Entry:** `sniffContent(sample, allowedFormats)`
-**Documentation:** [Guide](../docs/guide/getting-started.md#bounded-intake)
+**Documentation:** [Guide](../docs/guide/getting-started.md#verify-bytes-outside-multipart-intake)
 **Source:** [content_sniff.ts](../src/content_sniff.ts)
 **Coverage:** [content_sniff.spec.ts](../tests/content_sniff.spec.ts)
 

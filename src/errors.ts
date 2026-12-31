@@ -68,7 +68,9 @@ export class UploadUnsupportedFormatException extends Exception {
 }
 
 /**
- * Raised when the process-wide concurrent upload semaphore is saturated.
+ * Raised when this `UploadGuard` instance's concurrent upload limit is saturated. Share one
+ * guard instance across routes that should use the same budget. Separate instances have separate
+ * counters.
  * Its default `handle()` sets `Retry-After` and sends `429` JSON so clients back off cleanly.
  *
  * @example

@@ -7,7 +7,10 @@ export type BuiltinFormat = 'csv-utf8' | 'json-utf8' | 'text-utf8' | 'pdf' | 'pn
 export interface CustomFormatRule {
   kind: 'custom'
   label: string
-  /** Receives an isolated copy of up to the first 64 KiB of the upload and returns `true` on match. */
+  /**
+   * Receives an isolated copy and returns `true` on match. Multipart intake passes at most the
+   * first 64 KiB. `sniffContent()` passes a copy of all supplied bytes.
+   */
   verify(sample: Uint8Array): boolean
 }
 
@@ -82,7 +85,7 @@ export interface MemoryUploadResult extends UploadMetadata {
   content: Buffer
 }
 
-/** Handle passed to `uploadGuard.withTempFile(...)` callback; deleted automatically on exit. */
+/** Handle passed to `uploadGuard.withTempFile(...)`. Unlink is attempted after the callback settles. */
 export interface TempFileUploadResult extends UploadMetadata {
   readonly tmpPath: string
 }
@@ -180,7 +183,7 @@ export interface UploadGuardConfig<
 > {
   /** Private directory used for short-lived upload temp files (created and enforced with mode `0o700`). */
   tempDir: string
-  /** Maximum concurrent uploads allowed per process. Defaults to `4`. */
+  /** Maximum concurrent uploads allowed by this guard instance. Defaults to `4`. */
   maxConcurrentUploads?: number
   /** Optional two-step private staging backend. */
   staging?: {

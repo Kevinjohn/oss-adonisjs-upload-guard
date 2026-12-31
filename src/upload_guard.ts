@@ -132,7 +132,7 @@ export function assertBodyParserSafe(bodyParserConfig: {
 
 /**
  * Post-auth bounded multipart intake guard with concurrency control, full-stream UTF-8 &
- * magic-byte verification, guaranteed private temp-file cleanup and optional digest-bound
+ * magic-byte verification, private temporary files and optional digest-bound
  * single-use private staging.
  *
  * @example
@@ -194,8 +194,9 @@ export class UploadGuard<TTransaction extends StagingTransactionLike = StagingTr
 
   /**
    * Streams and verifies a single uploaded file directly to a private `0o600` temp file without
-   * buffering the body in RAM, runs `callback` with the handle, and unconditionally unlinks the
-   * temp file when `callback` settles or throws.
+   * buffering the body in RAM, runs `callback` with the handle, and attempts to unlink the temp
+   * file when `callback` settles or throws. Cleanup errors are surfaced. If the callback also
+   * failed, both errors are reported in an `AggregateError`.
    *
    * @example
    * ```ts
@@ -255,8 +256,8 @@ export class UploadGuard<TTransaction extends StagingTransactionLike = StagingTr
    * digest- and purpose-bound metadata in the staging store. Returns the verified `content`
    * buffer alongside `uploadId` and `sha256` so callers can run a dry-run preview immediately.
    *
-   * When `owner.trx` is provided, disk cleanup is registered on `trx.after('rollback')` so an
-   * aborted outer transaction does not leave an orphan blob on disk.
+   * If `owner.trx` supports `after('rollback')`, the guard registers a callback that attempts
+   * to delete the staged file on rollback. A failed deletion can leave an orphan for pruning.
    *
    * @example
    * ```ts
@@ -358,12 +359,14 @@ export class UploadGuard<TTransaction extends StagingTransactionLike = StagingTr
   }
 
   /**
-   * Atomically claims a staged upload once for `(uploadId, scopeId, actorId, purpose)`, verifies
-   * both the stored digest and the live disk bytes against `expectedSha256`, schedules or executes
-   * blob removal, and returns the verified content.
+   * Claims an unexpired record matching `uploadId`, `scopeId`, `actorId` and `purpose` once,
+   * then checks both the stored digest and the live file against `expectedSha256`.
+   * Without a transaction the claim is spent even if verification fails.
    *
-   * When `input.trx` is supplied, disk deletion is deferred to `trx.after('commit')` so rolling
-   * back the transaction leaves both the metadata row and disk blob intact for retry.
+   * With `LucidStagingStore`, pass `input.trx` and propagate failures to roll back the claim.
+   * The memory store cannot restore a claim on rollback. After successful verification the
+   * guard attempts file deletion after commit if `trx.after` is available, or immediately
+   * otherwise. It returns the verified content and record.
    *
    * @example
    * ```ts
@@ -448,7 +451,10 @@ export class UploadGuard<TTransaction extends StagingTransactionLike = StagingTr
   }
 
   /**
-   * Prunes expired metadata rows and sweeps expired or orphaned files from the staging disk.
+   * Removes expired metadata rows, attempts to delete their files, and sweeps expired or
+   * orphaned files from the staging disk. Deletion errors go to the debug log. Later sweeps can
+   * retry once files qualify as orphans. `expiredRemoved` counts returned rows
+   * while `orphansRemoved` counts successful orphan deletions.
    * For new uploads, the orphan grace period starts no earlier than the upload expiry.
    * This protects pending inserts and single-use claims while the file is still live.
    *
