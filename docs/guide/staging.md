@@ -43,17 +43,30 @@ await db.transaction(async (trx) => {
     expectedSha256: staged.sha256,
     trx,
   })
-  // Persist inside trx; disk cleanup runs automatically after commit.
+  // Persist inside trx. Disk cleanup is attempted after commit.
 })
 ```
 
+The store claims the unexpired record for the upload, scope, actor and purpose before the
+guard checks the stored digest and the file bytes against `expectedSha256`. Let errors propagate
+out of the Lucid transaction to restore the claim on rollback. On success the guard schedules
+file deletion after commit. Without a transaction, verification can fail after the claim is
+spent. Request another upload in that case. The memory store cannot roll back a claim.
+
+If you pass a transaction to `stage()` itself, the guard registers a file deletion attempt
+on rollback when the transaction supports `after('rollback')`. Wait for staging to commit
+before confirming the preview in another worker.
+
 ## Scheduled cleanup
 
-Call `await uploadGuard.pruneExpired()` from a scheduled job. Expired records and their
-files are removed together. A file can briefly have no visible record while an upload is
-being staged or claimed. For newly staged files, orphan cleanup waits until the upload
-lifetime and then the configured grace period have elapsed. Successful consumption and
-rollback still remove their files directly.
+Schedule `await uploadGuard.pruneExpired()`. The store removes expired metadata first.
+The guard attempts to delete each corresponding file. If deletion fails, a later orphan sweep
+can retry. Enable `NODE_DEBUG=kevinjohn:upload-guard` to see these errors. `expiredRemoved` counts expired records returned
+by the store. `orphansRemoved` counts successful orphan file deletions.
+
+A file can briefly have no visible record while an upload is being staged or claimed. For new
+keys the orphan grace period starts at the later of the modification time and the encoded expiry.
+The guard rounds the expiry up to a whole second when it creates the key.
 
 Older keys retain the previous file-age rule. Upgrade cleanup workers before relying on
 this protection and let existing previews finish before running an orphan sweep.

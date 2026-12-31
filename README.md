@@ -8,12 +8,12 @@
 > Pre-release (`0.1.3`). Installed from GitHub releases; not published to npm.
 
 Post-auth bounded multipart upload intake, magic-byte & full-stream UTF-8 verification, Slowloris
-protection, guaranteed private temp-file cleanup and optional single-use digest-bound staging for
+protection, private temporary files and optional single-use digest-bound staging for
 AdonisJS 7 applications:
 
 - Incremental streaming `multipart/form-data` parser (`UploadGuard.readSingle` and `UploadGuard.withTempFile`) with `0o700` / `0o600` private temp files
 - Tightened magic-byte checks (PNG, JPEG, WebP, PDF), full-stream UTF-8 + NUL verification (`csv-utf8`, `text-utf8`) and full JSON syntax validation (`json-utf8`)
-- Process-wide concurrency limiter (`429` with `Retry-After`) and per-request / idle timeouts (`408`)
+- Per-guard concurrency limiter (`429` with `Retry-After`) and per-request / idle timeouts (`408`)
 - Optional two-step private staging (`FsStagingDisk`, `MemoryStagingStore`, and `@kevinjohn/adonisjs-upload-guard/lucid` `LucidStagingStore` for SQLite and PostgreSQL 16)
 
 ## Why use it
@@ -23,14 +23,17 @@ AdonisJS 7 applications:
   route auth, scope and rate-limit middleware run.
 - **True streaming temp-file intake.** `withTempFile()` streams incoming chunks straight to an
   exclusive `0o600` temp file inside a `0o700` directory while computing SHA-256 and verifying the
-  full UTF-8 stream, then unlinks the temp file unconditionally when the callback finishes or throws.
+  full UTF-8 stream, then attempts to unlink the temp file when the callback finishes or throws.
+  Cleanup errors are surfaced. If the callback also failed, both errors are reported.
 - **Anti-smuggling MIME parser.** Rejects duplicate `Content-Type` / `Content-Length` headers,
   duplicate MIME parameters, duplicate part headers, `Content-Transfer-Encoding`, trailing epilogue
   smuggling, prototype-polluting field names and scalar/file collisions.
-- **Transaction-safe single-use staging.** `stage()` returns `content` for dry-run preview and
-  registers `trx.after('rollback')` cleanup; `consume()` uses an atomic single-statement
-  `DELETE ... RETURNING *` bound to `(uploadId, scopeId, actorId, purpose, expectedSha256)` and
-  defers disk deletion to `trx.after('commit')` so rolled-back transactions never lose data.
+- **Single-use staging.** `stage()` returns `content` for preview. `consume()` first claims an
+  unexpired record matching `uploadId`, `scopeId`, `actorId` and `purpose`. It then checks the
+  stored digest and freshly read bytes against `expectedSha256`. With `LucidStagingStore`, pass
+  the transaction to `consume()` and let errors propagate so rollback restores the claim.
+  Without a transaction, a failed digest check spends the claim. See [private staging](docs/guide/staging.md)
+  for cleanup and retry behavior.
 
 ## Install
 
@@ -71,6 +74,8 @@ const uploadGuard = new UploadGuard({
   maxConcurrentUploads: 4,
 })
 
+// Reuse this instance across routes that should share the same concurrency budget.
+
 const csvRules: UploadRules = {
   field: 'file',
   maxBytes: 2 * 1024 * 1024,
@@ -83,7 +88,7 @@ const csvRules: UploadRules = {
 export default class ImportsController {
   async store(ctx: HttpContext) {
     return uploadGuard.withTempFile(ctx, csvRules, async (upload) => {
-      // upload.tmpPath is a private 0o600 file and is deleted automatically on return or throw.
+      // upload.tmpPath is a private 0o600 file. Cleanup is attempted on return or throw.
       return { filename: upload.filename, sha256: upload.sha256, sizeBytes: upload.sizeBytes }
     })
   }
@@ -140,7 +145,7 @@ Import typed exceptions individually or through the `errors` namespace:
 | `E_UPLOAD_TOO_LARGE`              | `413`  | File, scalar field, `Content-Length` or total request body exceeds `UploadRules`           |
 | `E_UPLOAD_UNSUPPORTED_FORMAT`     | `415`  | Extension, magic bytes, UTF-8/NUL check, JSON parse or custom verifier rejected            |
 | `E_UPLOAD_TIMEOUT`                | `408`  | Request exceeded `readTimeoutMs`, `idleTimeoutMs` or caller `AbortSignal`                  |
-| `E_UPLOAD_TOO_MANY_CONCURRENT`    | `429`  | Process-wide concurrency semaphore saturated (default `handle()` sets `Retry-After`)       |
+| `E_UPLOAD_TOO_MANY_CONCURRENT`    | `429`  | This guard's concurrency limit is saturated (default `handle()` sets `Retry-After`)        |
 | `E_STAGED_UPLOAD_UNAVAILABLE`     | `404`  | Staged upload absent, expired, already consumed or owned by another scope/actor/purpose    |
 | `E_STAGED_UPLOAD_DIGEST_MISMATCH` | `409`  | Stored or live disk SHA-256 does not match `expectedSha256`                                |
 | `E_STAGED_UPLOAD_INVALID_KEY`     | `400`  | Storage key does not match the managed `staged_<32 hex>` namespace                         |

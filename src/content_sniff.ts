@@ -182,9 +182,11 @@ export class StreamingContentVerifier {
 }
 
 /**
- * Verifies an in-memory byte buffer against `allowedFormats` using tightened magic-byte
- * signatures, full UTF-8/NUL checks or `JSON.parse()`. Returns the matched format label, or
- * `null` when no allowed format matches. Pure.
+ * Verifies all supplied bytes against `allowedFormats` using tightened magic-byte signatures,
+ * full UTF-8/NUL checks or `JSON.parse()`. A custom verifier receives an isolated copy of all
+ * supplied bytes here. Multipart intake limits its custom-verifier sample to the first 64 KiB,
+ * while built-in UTF-8 and JSON checks inspect the full stream. Returns the matched format label
+ * or `null` when no allowed format matches. Pure.
  *
  * @example
  * ```ts

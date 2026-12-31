@@ -21,7 +21,7 @@ export default defineConfig({
     starlight({
       title: 'Upload Guard for AdonisJS',
       description:
-        'Post-auth bounded multipart intake, magic-byte sniffing, guaranteed temp cleanup and single-use private staging for AdonisJS 7',
+        'Post-auth bounded multipart intake, magic-byte sniffing, private temporary files and single-use private staging for AdonisJS 7',
       locales: { root: { label: 'English', lang: 'en-GB' } },
       social: [{ icon: 'github', label: 'GitHub', href: repository }],
       editLink: { baseUrl: repository + '/edit/main/docs/' },
