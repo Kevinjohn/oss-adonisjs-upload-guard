@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.1.4 - 2026-12-31
+
+### Fixed
+
 - Keep live previews available when scheduled cleanup overlaps staging or confirmation.
 
 ## 0.1.3 - 2026-12-29
