@@ -1,4 +1,4 @@
-import { createHash, randomUUID, timingSafeEqual } from 'node:crypto'
+import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
 import { unlink } from 'node:fs/promises'
 import { InvalidArgumentsException, RuntimeException } from '@adonisjs/core/exceptions'
 import { debug } from './debug.ts'
@@ -27,6 +27,20 @@ const DEFAULT_MAX_CONCURRENT = 4
 const DEFAULT_TTL_SECONDS = 900
 const DEFAULT_ORPHAN_GRACE_MS = 60_000
 const DEFAULT_PURPOSE = 'default'
+
+// Keep the managed 32-hex namespace. The marker occupies the version nibble of
+// older UUIDv4 keys, so a separate cleanup worker can distinguish the two layouts.
+function stagingKey(expiresAt: Date): string {
+  const expiry = Math.max(0, Math.ceil(expiresAt.getTime() / 1000))
+    .toString(16)
+    .padStart(12, '0')
+  return `staged_${expiry}8${randomBytes(10).toString('hex').slice(1)}`
+}
+
+function orphanAgeFrom(key: string, modifiedAtMs: number): number {
+  const match = /^staged_([0-9a-f]{12})8[0-9a-f]{19}$/.exec(key)
+  return match ? Math.max(modifiedAtMs, Number.parseInt(match[1], 16) * 1000) : modifiedAtMs
+}
 
 function isHttpContext(input: MultipartRequestLike | HttpContextLike): input is HttpContextLike {
   return 'request' in input && typeof input.request === 'object' && input.request !== null
@@ -274,9 +288,10 @@ export class UploadGuard<TTransaction extends StagingTransactionLike = StagingTr
     return this.#withConcurrencySlot(async () => {
       const upload = await parseMultipartToMemory(unwrapRequest(input), rules)
       const createdDate = this.#now()
-      const expiresAt = new Date(createdDate.getTime() + ttlSeconds * 1000).toISOString()
+      const expiry = new Date(createdDate.getTime() + ttlSeconds * 1000)
+      const expiresAt = expiry.toISOString()
       const uploadId = randomUUID()
-      const storageKey = `staged_${randomUUID().replaceAll('-', '')}`
+      const storageKey = stagingKey(expiry)
 
       const record: StagedUploadRecord = {
         id: uploadId,
@@ -434,8 +449,8 @@ export class UploadGuard<TTransaction extends StagingTransactionLike = StagingTr
 
   /**
    * Prunes expired metadata rows and sweeps expired or orphaned files from the staging disk.
-   * Snapshots disk entries before reading active keys so concurrent `stage()` writes are never
-   * misclassified as orphans.
+   * For new uploads, the orphan grace period starts no earlier than the upload expiry.
+   * This protects pending inserts and single-use claims while the file is still live.
    *
    * @example
    * ```ts
@@ -457,15 +472,13 @@ export class UploadGuard<TTransaction extends StagingTransactionLike = StagingTr
       }
     }
 
-    // Read disk entries BEFORE active keys so any row inserted concurrently after listEntries
-    // cannot appear as an orphan.
     const diskEntries = await staging.disk.listEntries()
     const activeKeys = await staging.store.listActiveKeys()
     const graceMs = staging.orphanGraceMs ?? DEFAULT_ORPHAN_GRACE_MS
     const cutoffMs = nowDate.getTime() - graceMs
     let orphansRemoved = 0
     for (const entry of diskEntries) {
-      if (!activeKeys.has(entry.key) && entry.modifiedAtMs <= cutoffMs) {
+      if (!activeKeys.has(entry.key) && orphanAgeFrom(entry.key, entry.modifiedAtMs) <= cutoffMs) {
         try {
           const removed = await staging.disk.delete(entry.key)
           if (removed) orphansRemoved += 1

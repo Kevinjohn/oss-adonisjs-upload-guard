@@ -46,3 +46,14 @@ await db.transaction(async (trx) => {
   // Persist inside trx; disk cleanup runs automatically after commit.
 })
 ```
+
+## Scheduled cleanup
+
+Call `await uploadGuard.pruneExpired()` from a scheduled job. Expired records and their
+files are removed together. A file can briefly have no visible record while an upload is
+being staged or claimed. For newly staged files, orphan cleanup waits until the upload
+lifetime and then the configured grace period have elapsed. Successful consumption and
+rollback still remove their files directly.
+
+Older keys retain the previous file-age rule. Upgrade cleanup workers before relying on
+this protection and let existing previews finish before running an orphan sweep.
