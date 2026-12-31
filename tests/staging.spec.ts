@@ -255,7 +255,8 @@ test.group('Staging: Memory, FsStagingDisk, Lucid SQLite/PG & configure', () => 
     const insert = store.insert.bind(store)
     store.insert = async (record) => {
       time += 65_000
-      assert.equal((await sweeper.pruneExpired()).orphansRemoved, 0)
+      const stats = await sweeper.pruneExpired()
+      assert.equal(stats.orphansRemoved, 0)
       await insert(record)
     }
     const owner = { scopeId: 'company', actorId: 'staff', purpose: 'import' }

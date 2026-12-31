@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Keep live previews available when scheduled cleanup overlaps staging or confirmation.
+
 ## 0.1.3 - 2026-12-29
 
 - Remove an unused development dependency. The package API is unchanged.
