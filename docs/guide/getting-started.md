@@ -3,7 +3,7 @@
 ## Install
 
 ```sh
-pnpm add https://github.com/Kevinjohn/oss-adonisjs-upload-guard/releases/download/v0.1.4/kevinjohn-adonisjs-upload-guard-0.1.4.tgz
+pnpm add https://github.com/Kevinjohn/oss-adonisjs-upload-guard/releases/download/v0.1.5/kevinjohn-adonisjs-upload-guard-0.1.5.tgz
 ```
 
 ## Disable global multipart auto-processing
